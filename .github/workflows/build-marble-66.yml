@@ -28,8 +28,10 @@ jobs:
       LC_ALL: C
       TZ: UTC
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/marble66-165' || github.ref }}
           persist-credentials: false
 
       - name: Prepare disposable runner
