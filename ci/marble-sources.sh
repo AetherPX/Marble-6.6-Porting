@@ -37,6 +37,8 @@ git -C modules apply "$repo/patches/thinlto/drivers.patch"
 sha256sum --quiet -c "$repo/config/thinlto-sources.sha256"
 git -C src apply "$repo/patches/kernel/marble-fp.patch"
 cp "$repo/drivers/input/fingerprint/xiaomi_fingerprint.c" src/drivers/input/fingerprint/
+git -C src apply "$repo/patches/kernel/marble-millet.patch"
+cp "$repo/drivers/android/"{marble_millet.c,millet_wire.h} src/drivers/android/
 cp "$repo/config/kernels/abi_symbollist.raw" src/
 mkdir out
 bash src/scripts/kconfig/merge_config.sh -m -O out \
