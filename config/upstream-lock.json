@@ -1,5 +1,5 @@
 {
-  "kernel_release": "6.6.165-android15-8",
+  "kernel_release": "6.6.165-android15-8-g828187e31c11-4k",
   "sources": {
     "kernel": {
       "url": "https://github.com/tgiraud2007/android_kernel_xiaomi_sm8450-6.6.git",
