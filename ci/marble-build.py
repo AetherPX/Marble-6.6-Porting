@@ -1,0 +1,124 @@
+"""Build on the Actions runner. Keep a separate, make-free plan for review."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+repo = Path(__file__).resolve().parents[1]
+config = repo / "config"
+plan = json.loads((config / "platform-build-plan.json").read_text())["historical_build_order"]
+
+
+def options(step, src, modules):
+    root = modules / step["path"]
+    opts = {}
+    for arg in step["command"]:
+        key, sep, value = arg.partition("=")
+        if not sep or key in {"O", "M", "KERNEL_SRC", "ARCH", "LLVM", "LLVM_IAS"}:
+            continue
+        opts[key] = value.replace("<KERNEL_SRC>", str(src)).replace("<MODULES_SRC>", str(modules))
+    opts.update(M=os.path.relpath(root, src), KERNEL_SRC=str(src))
+    if root.name == "securemsm-kernel":
+        opts.update(MARBLE_NATIVE_QSEECOM_LISTENER="y")
+    elif root.name == "display-drivers":
+        opts.update(DISPLAY_ROOT=str(root), MARBLE_LEGACY_ALS="y", CONFIG_DRM_MSM="m")
+    elif root.name == "audio-kernel":
+        opts.update(AUDIO_ROOT=str(root), MODNAME="audio_dlkm", TARGET_PRODUCT="marble",
+                    KCFLAGS="-I" + str(root.parent / "mm-drivers/msm_ext_display/include"))
+    elif root.name == "camera-kernel":
+        synx = root.parent / "synx-kernel-v1"
+        inc = " ".join("-I" + str(synx / p) for p in ("msm/synx", "include", "include/uapi", "include/uapi/synx"))
+        opts.update(CONFIG_MSM_GLOBAL_SYNX="y", KCFLAGS="-DCONFIG_MSM_GLOBAL_SYNX=1 " + inc)
+    return opts
+
+
+def sequence(root):
+    if len(plan) != 28:
+        raise ValueError("unexpected external driver count")
+    src, modules = root / "src", root / "modules"
+    available = set()
+    for step in plan:
+        folder = modules / step["path"]
+        opts = options(step, src, modules)
+        deps = set(map(Path, opts["KBUILD_EXTRA_SYMBOLS"].split()))
+        if not deps <= available or any("<" in v for v in opts.values()):
+            raise ValueError((folder, deps - available, opts))
+        yield folder, opts, deps
+        available.add(folder / "Module.symvers")
+
+
+def build(stage):
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Use the hosted workflow")
+    root = Path(os.environ["RUNNER_TEMP"]) / "marble"
+    out = root / "out"
+    base = ["make", "-C", str(root / "src"), f"O={out}", "ARCH=arm64", "LLVM=1",
+            "LLVM_IAS=1", "LOCALVERSION=", "CC=ccache clang", "LD=ld.lld",
+            "-j" + str(min(6, len(os.sched_getaffinity(0))))]
+    if stage == "--external":
+        if not (out / ".marble-signer").is_file():
+            raise ValueError("Missing Image certificate precheck")
+        return external(root, base)
+    subprocess.run(base + ["olddefconfig"], check=True)
+    actual = set((out / ".config").read_text().splitlines())
+    required = {"CONFIG_LTO_CLANG_THIN=y", "CONFIG_LTO_CLANG=y", "CONFIG_CFI_CLANG=y",
+                "CONFIG_MI_DCVS_ARBI=y", "CONFIG_QCOM_MEMLAT=m",
+                "CONFIG_QCOM_DCVS=m", "CONFIG_QCOM_PMU_LIB=m",
+                "CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE=m", "CONFIG_SCHED_WALT=m",
+                "# CONFIG_LTO_NONE is not set", "# CONFIG_KSU is not set",
+                "CONFIG_LRU_GEN=y", "CONFIG_LRU_GEN_ENABLED=y", "CONFIG_ARM64_HW_AFDBM=y",
+                "CONFIG_ZRAM=m", "CONFIG_ZRAM_DEF_COMP_LZ4=y", 'CONFIG_ZRAM_DEF_COMP="lz4"',
+                "CONFIG_ZRAM_WRITEBACK=y", "CONFIG_ZRAM_MEMORY_TRACKING=y",
+                "CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y", "CONFIG_ZRAM_MULTI_COMP=y",
+                "CONFIG_CRYPTO_LZ4=y", "CONFIG_CRYPTO_LZ4HC=y", "CONFIG_CRYPTO_ZSTD=y",
+                "CONFIG_MODULE_SIG=y", "CONFIG_MODULE_SIG_ALL=y", "CONFIG_MODULE_SIG_SHA256=y",
+                'CONFIG_MODULE_SIG_HASH="sha256"', 'CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"'}
+    required.update({"CONFIG_FINGERPRINT_XIAOMI_FP=y", "# CONFIG_MI_WIRELESS is not set"})
+    if required - actual:
+        raise ValueError(sorted(required - actual))
+    for line in actual:
+        if (line.startswith(("CONFIG_KSU", "CONFIG_KERNELSU", "CONFIG_KPM")) or
+                (line.startswith("CONFIG_") and "SUSFS" in line) or
+                line.startswith("CONFIG_ARCH_HAS_NONLEAF_PMD_YOUNG=")):
+            raise ValueError(f"Unexpected root or MGLRU setting: {line}")
+    if "CONFIG_QCOM_HYP_CORE_CTL=y" not in actual:
+        print("::warning::Haven hyp_core_ctl unavailable on this tree. WALT core_ctl only.", flush=True)
+    subprocess.run(base + ["Image", "modules"], check=True)
+    # The built-in policy must never depend on the modular sampling driver.
+    exports = {row[1]: row[2:4] for row in
+               (line.split() for line in (out / "Module.symvers").read_text().splitlines())
+               if len(row) >= 4}
+    for name, owner in (("memlat_get_mi_cpu_stats", "drivers/soc/qcom/dcvs/memlat"),
+                        ("mi_dcvs_arbi_step", "vmlinux")):
+        if exports.get(name) != [owner, "EXPORT_SYMBOL_GPL"]:
+            raise ValueError(f"{name}: unexpected provider {exports.get(name)}")
+    memlat = out / "drivers/soc/qcom/dcvs/memlat.ko"
+    imports = subprocess.check_output(["llvm-nm", "-u", memlat], text=True).split()
+    if "mi_dcvs_arbi_step" not in imports:
+        raise ValueError("memlat.ko does not reference the MI policy")
+    # Goodix is built out of tree. modpost cannot infer this user during the
+    # in-tree TRIM_UNUSED_KSYMS pass, so also keep the export in the whitelist.
+    if not any(line.split()[1:2] == ["xiaomi_touch_notify_double_tap"]
+               for line in (out / "Module.symvers").read_text().splitlines()):
+        raise ValueError("xiaomi_touch.ko missing DT2W export")
+
+
+def external(root, base):
+    for folder, opts, deps in sequence(root):
+        print(f"::group::{folder.name}", flush=True)
+        for dep in deps:
+            if not dep.is_file():
+                raise FileNotFoundError(dep)
+        subprocess.run(base + [f"{k}={v}" for k, v in opts.items()] + ["modules"], check=True)
+        print("::endgroup::", flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--plan"]:
+        for directory, _, deps in sequence(Path("/build")):
+            print(directory.name, len(deps))
+    elif sys.argv[1:] in (["--kernel"], ["--external"]):
+        build(sys.argv[1])
+    else:
+        raise SystemExit("choose --plan, --kernel or --external")

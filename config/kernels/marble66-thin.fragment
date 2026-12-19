@@ -1,0 +1,27 @@
+# KSU selection comes from the variant config.
+# CONFIG_KSU_SUSFS is not set
+# CONFIG_KPM is not set
+# Native MGLRU defaults on Marble: core + hardware AF walk, no nonleaf PMD.
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+CONFIG_ARM64_HW_AFDBM=y
+# ZRAM is modular. Userspace selects zstd via recomp_algorithm before disksize.
+CONFIG_CRYPTO_LZ4=y
+CONFIG_CRYPTO_LZ4HC=y
+CONFIG_CRYPTO_ZSTD=y
+# CONFIG_ZRAM_DEF_COMP_LZORLE is not set
+CONFIG_ZRAM_DEF_COMP_LZ4=y
+CONFIG_ZRAM_DEF_COMP="lz4"
+CONFIG_ZRAM_WRITEBACK=y
+CONFIG_ZRAM_MEMORY_TRACKING=y
+CONFIG_ZRAM_MULTI_COMP=y
+# CONFIG_MODULE_SIG_SHA1 is not set
+CONFIG_MODULE_SIG_SHA256=y
+CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"
+# CONFIG_LTO_NONE is not set
+# CONFIG_LTO_CLANG_FULL is not set
+CONFIG_LTO_CLANG_THIN=y
+CONFIG_SCHED_WALT=m
+CONFIG_MI_DCVS_ARBI=y
+# Requested only. The pinned tree lacks this Kconfig symbol and Haven APIs.
+CONFIG_QCOM_HYP_CORE_CTL=y
