@@ -1,6 +1,7 @@
 """Check the actual arm64 Image banner and all in-tree and external modules."""
 from pathlib import Path
 from hashlib import sha256
+import hashlib
 import json
 import os
 import shutil
@@ -25,34 +26,12 @@ if not any(m.removeprefix("kernel/") == "drivers/input/fingerprint/xiaomi_finger
     raise ValueError("Marble fingerdown driver not built into Image")
 if b"xiaomi-fingerprint\0" not in image.read_bytes() or b"fingerdown\0" not in image.read_bytes():
     raise ValueError("Fingerprint OF match or attribute name missing from Image")
-if os.environ["VARIANT"] == "nova":
-    if b"v3.0.0-5a3ec414@builtin-new" not in image.read_bytes():
-        raise ValueError("Nova version missing")
-    marker = json.loads((repo / "config/nova-lock.json").read_text())["nova"]["version_marker"]
-    if marker.encode() not in image.read_bytes():
-        raise ValueError("Nova version marker missing")
-    # These must survive as real kernel symbols for the in-tree hooks and the
-    # KernelPatch bridge. They are hidden from /proc/kallsyms by
-    # CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS, so only the ELF map can prove them.
-    with (out / "System.map").open() as symbols:
-        present = {fields[-1] for line in symbols if (fields := line.split())}
-    wanted = {"ksu_init", "ksu_handle_setresuid", "susfs_init", "sukisu_kpm_bridge",
-              "sukisu_compact_find_symbol", "__arm64_sys_truncate"}
-
-    def has(name):
-        # ThinLTO may internalize a global and append ".llvm.<hash>".
-        return name in present or any(s.startswith(name + ".llvm.") for s in present)
-
-    missing = sorted(name for name in wanted if not has(name))
-    if missing:
-        raise ValueError(f"Missing Nova symbols: {missing}")
-else:
-    if b"v3.0.0-5a3ec414@builtin-new" in image.read_bytes():
-        raise ValueError("Unexpected Nova version in rootless Image")
-    with (out / "System.map").open() as symbols:
-        for line in symbols:
-            if (fields := line.split()) and fields[-1].startswith(("ksu_", "kernelsu_", "susfs_", "sukisu_")):
-                raise ValueError(f"Unexpected root symbol: {fields[-1]}")
+if b"v3.0.0-5a3ec414@builtin-new" in image.read_bytes():
+    raise ValueError("Unexpected Nova version in rootless Image")
+with (out / "System.map").open() as symbols:
+    for line in symbols:
+        if (fields := line.split()) and fields[-1].startswith(("ksu_", "kernelsu_", "susfs_", "sukisu_")):
+            raise ValueError(f"Unexpected root symbol: {fields[-1]}")
 if sys.argv[1:] == ["--cert-only"]:
     check_signer(out, image.read_bytes(), initial=True)
     sys.exit(0)
@@ -65,10 +44,26 @@ for f in (image, out / ".config", out / "Module.symvers", out / "System.map"):
     shutil.copyfile(f, dest / f.name)
 
 layout = json.loads((repo / "config/module-layout-reference.json").read_text())
+vendor_boot = {Path(r["path"]).name for r in layout.get("vendor_boot", [])
+               if r["path"].endswith(".ko") and r.get("payload_sha256")}
+vendor_dlkm = {Path(r["path"]).name for r in layout.get("vendor_dlkm", [])
+               if r["path"].endswith(".ko") and r.get("payload_sha256")}
+vendor = {Path(r["path"]).name for r in layout.get("vendor", [])
+          if r["path"].endswith(".ko") and r.get("payload_sha256")}
 required = {Path(r["path"]).name for entries in layout.values() for r in entries
             if r["path"].endswith(".ko") and r.get("payload_sha256")}
-if len(required) != 441:
+if len(required) != 441 or len(vendor_boot) != 86:
     raise ValueError("Unexpected module manifest")
+categories = {}
+for name in required:
+    if name in vendor:
+        categories[name] = "vendor"
+    elif name in vendor_boot:
+        categories[name] = "vendor_boot"
+    elif name in vendor_dlkm:
+        categories[name] = "vendor_dlkm"
+    else:
+        raise ValueError(f"Unclassified module: {name}")
 names = set()
 modules = []
 rows = []
@@ -79,8 +74,10 @@ for group, folder in [("kernel", out), ("external", root / "modules")]:
             raise ValueError(mod)
         if mod.name in names:
             raise ValueError(f"Duplicated module name: {mod.name}")
+        if mod.name not in categories:
+            raise ValueError(f"Unexpected module: {mod.name}")
         names.add(mod.name)
-        modules.append((mod, Path("modules") / group / mod.relative_to(folder)))
+        modules.append((mod, Path(categories[mod.name]) / "lib/modules" / mod.name))
 if required != names:
     raise ValueError(sorted(required ^ names))
 
@@ -109,20 +106,16 @@ for mod, rel in modules:
     details.append(f"{mod.name}\t{digest}\t{value}\tverified")
 (dest / "verified-modules.tsv").write_text("\n".join(details) + "\n")
 (dest / "modules.sha256").write_text("\n".join(rows) + "\n")
-early = [r["path"] for r in layout["vendor_boot"]
-         if r["path"].endswith(".ko") and r.get("payload_sha256")]
 by_name = {mod.name: dest / rel for mod, rel in modules}
-if len(set(early)) != 86 or len(early) != 86:
-    raise ValueError("Invalid early module manifest")
-for path in early:
-    target = root / "early" / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    os.link(by_name[target.name], target)
+for category in ("vendor", "vendor_boot", "vendor_dlkm"):
+    folder = dest / category / "lib/modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not any(item.suffix == ".ko" for item in folder.iterdir()):
+        (folder / ".keep").write_text("")
 wifi = by_name["qca_cld3_qca6490.ko"]
 print("Signed Wi-Fi bytes:", wifi.stat().st_size)
 if not 10_000_000 < wifi.stat().st_size < 20_000_000:
     raise ValueError("Check Wi-Fi debug stripping")
-subprocess.run(["tar", "-I", "zstd -T2 -3", "-cf", dest / "early.tar.zst", "early"], cwd=root, check=True)
 dtbo = Path(os.environ["RUNNER_TEMP"]) / "verified-dtbo.img"
 shutil.copyfile(dtbo, dest / "dtbo.img")
 if sha256((dest / "dtbo.img").read_bytes()).hexdigest() != "534314b025c7c039e57fc90307218a09e53a32d36bbcb47f964f6c06c8cdfca8":
@@ -131,10 +124,8 @@ summary = f"{len(rows)} CMS signatures verified against Image, 441/441 expected 
 print(summary)
 with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
     print(summary, file=f)
-subprocess.run(["tar", "-I", "zstd -T2 -3", "-cf", "modules.tar.zst", "modules"], cwd=dest, check=True)
 with (dest / "SHA256SUMS").open("w") as manifest:
-    for item in sorted([*dest.iterdir(), dest / "certs/signing_key.x509"]):
-        if item.is_file() and item.name != "SHA256SUMS":
-            import hashlib
-            with item.open("rb") as data:
-                print(hashlib.file_digest(data, "sha256").hexdigest(), " ", item.relative_to(dest), sep="", file=manifest)
+    for item in sorted(p for p in dest.rglob("*") if p.is_file() and p.name != "SHA256SUMS"):
+        with item.open("rb") as data:
+            print(hashlib.file_digest(data, "sha256").hexdigest(), " ",
+                  item.relative_to(dest), sep="", file=manifest)

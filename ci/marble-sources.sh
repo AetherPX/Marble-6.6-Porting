@@ -6,7 +6,6 @@ root=$RUNNER_TEMP/marble
 mkdir -p "$root"
 cd "$root"
 lock() { jq -er --arg name "$1" --arg field "$2" '.sources[$name][$field]' "$repo/config/upstream-lock.json"; }
-nova_lock() { jq -er --arg name "$1" --arg field "$2" '.[$name][$field]' "$repo/config/nova-lock.json"; }
 fetch_pinned() {
     local dir=$1 url=$2 rev=$3
     git init -q "$dir"
@@ -38,37 +37,10 @@ git -C modules apply "$repo/patches/thinlto/drivers.patch"
 sha256sum --quiet -c "$repo/config/thinlto-sources.sha256"
 git -C src apply "$repo/patches/kernel/marble-fp.patch"
 cp "$repo/drivers/input/fingerprint/xiaomi_fingerprint.c" src/drivers/input/fingerprint/
-case "$VARIANT" in
-nova)
-    # The Nova variant builds the builtin-new branch. It is a single-unit
-    # kernel/ tree, not the old drivers/kernelsu Kbuild layout, so the
-    # in-tree drivers/kernelsu slot becomes a symlink to it.
-    fetch_pinned src/Nova "$(nova_lock nova url)" "$(nova_lock nova revision)"
-    echo "$(nova_lock nova maintenance_patch_sha256)  $repo/$(nova_lock nova maintenance_patch)" |
-        sha256sum --quiet -c -
-    git -C src/Nova apply "$repo/$(nova_lock nova maintenance_patch)"
-    test -d src/drivers/kernelsu && test ! -L src/drivers/kernelsu
-    mv src/drivers/kernelsu "$root/unused-kernelsu"
-    ln -s ../Nova/kernel src/drivers/kernelsu
-    test src/drivers/kernelsu/Makefile -ef src/Nova/kernel/Makefile
-    test src/drivers/kernelsu/ksu.c -ef src/Nova/kernel/ksu.c
-    grep -qx 'int __init ksu_init(void)' src/Nova/kernel/ksu.c
-    grep -qx 'config KSU_MANUAL_HOOK' src/Nova/kernel/Kconfig
-    echo "$(nova_lock susfs patch_sha256)  $repo/$(nova_lock susfs patch)" |
-        sha256sum --quiet -c -
-    git -C src apply "$repo/$(nova_lock susfs patch)"
-    test -f src/fs/susfs.c
-    ;;
-rootless) ;;
-*) exit 2 ;;
-esac
 cp "$repo/config/kernels/abi_symbollist.raw" src/
 mkdir out
-fragments=("$repo/config/kernels/$VARIANT.config" "$repo/config/kernels/marble66-thin.fragment")
-if [ "$VARIANT" = nova ]; then
-    fragments+=("$repo/config/kernels/nova-full.fragment")
-fi
-bash src/scripts/kconfig/merge_config.sh -m -O out "${fragments[@]}"
+bash src/scripts/kconfig/merge_config.sh -m -O out \
+    "$repo/config/kernels/rootless.config" "$repo/config/kernels/marble66-thin.fragment"
 
 url=$(lock clang url)
 rev=$(lock clang revision)

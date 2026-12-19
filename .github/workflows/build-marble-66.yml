@@ -14,14 +14,9 @@ concurrency:
 
 jobs:
   kernel:
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [rootless, nova]
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     env:
-      VARIANT: ${{ matrix.variant }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 2G
@@ -87,10 +82,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: marble66-${{ matrix.variant }}-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/nova-lock.json', 'config/kernels/*') }}-${{ github.sha }}
+          key: marble66-165-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-${{ github.sha }}
           restore-keys: |
-            marble66-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/nova-lock.json', 'config/kernels/*') }}-
-            marble66-${{ runner.os }}-
+            marble66-165-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-
+            marble66-165-${{ runner.os }}-
 
       - name: Restore pinned sources and AOSP Clang
         run: bash ci/marble-sources.sh
@@ -101,36 +96,6 @@ jobs:
           export CCACHE_BASEDIR="$RUNNER_TEMP/marble"
           ccache -z
           python3 -u ci/marble-build.py --kernel
-
-      - name: Check Nova built-in symbols
-        if: env.VARIANT == 'nova'
-        shell: bash
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/marble/out"
-          for want in CONFIG_KSU_SUSFS=y CONFIG_KSU_SUSFS_INLINE_HOOK=y CONFIG_KPM=y CONFIG_KSU_MANUAL_HOOK=y; do
-            grep -qx "$want" "$out/.config"
-          done
-          test -s "$out/System.map"
-          for sym in ksu_init ksu_handle_setresuid susfs_init susfs_add_sus_path \
-                     sukisu_kpm_bridge sukisu_compact_find_symbol __arm64_sys_truncate; do
-            # ThinLTO may internalize a global and append ".llvm.<hash>".
-            grep -Eq " [TtDdBbRr] ${sym}(\.llvm\.[0-9]+)?\$" "$out/System.map" || {
-              echo "missing Nova symbol: $sym" >&2
-              exit 1
-            }
-            echo "$sym" >> "$RUNNER_TEMP/nova-symbols.txt"
-          done
-          {
-            echo "## Nova built-in symbols"
-            echo '```'
-            grep -E " [TtDdBbRr] (ksu_init|ksu_handle_setresuid|susfs_init|susfs_add_sus_path|sukisu_kpm_bridge|sukisu_compact_find_symbol|__arm64_sys_truncate)(\.llvm\.[0-9]+)?\$" "$out/System.map"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Apply KernelPatch to the Nova Image
-        if: env.VARIANT == 'nova'
-        run: python3 -u ci/marble-kpm.py
 
       - name: Check Image certificate and signing key
         run: python3 -u ci/marble-verify.py --cert-only
@@ -143,26 +108,27 @@ jobs:
       - name: Sign all modules and verify CMS against the Image certificate
         run: python3 -u ci/marble-verify.py
 
-      - name: Upload Image, module archive and build metadata
+      - name: Upload Image, classified modules and build metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: marble66-165-${{ matrix.variant }}-${{ github.sha }}
+          name: marble66-165-${{ github.sha }}
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
           compression-level: 0
           path: |
             ${{ runner.temp }}/marble/artifacts/dtbo.img
-            ${{ runner.temp }}/marble/artifacts/early.tar.zst
             ${{ runner.temp }}/marble/artifacts/Image
             ${{ runner.temp }}/marble/artifacts/.config
             ${{ runner.temp }}/marble/artifacts/System.map
             ${{ runner.temp }}/marble/artifacts/Module.symvers
-            ${{ runner.temp }}/marble/artifacts/modules.tar.zst
             ${{ runner.temp }}/marble/artifacts/modules.sha256
             ${{ runner.temp }}/marble/artifacts/certs/signing_key.x509
             ${{ runner.temp }}/marble/artifacts/verified-modules.tsv
             ${{ runner.temp }}/marble/artifacts/SHA256SUMS
+            ${{ runner.temp }}/marble/artifacts/vendor
+            ${{ runner.temp }}/marble/artifacts/vendor_boot
+            ${{ runner.temp }}/marble/artifacts/vendor_dlkm
 
       - name: Resource usage
         if: always()
