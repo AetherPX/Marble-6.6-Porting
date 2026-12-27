@@ -11,11 +11,11 @@
 - 新增内核导入记录在 additional_kernel_imports。扩展冻结表需要独立审查，不允许按本次编译输出自动刷新。
 - CI 在原有 CMS 验签后对每个变体单独运行本检查。冻结表覆盖内核接口与冲突，不能代替提供两套实际归档的双向验证。
 
-在 Linux 使用 Python 3.11+、kmod、binutils、zstd 和 OpenSSL。只读取来自可信构建的完整解压归档，每个目录应含 Image、System.map、Module.symvers、.config、两个模块包、证书、DTBO 和 SHA256SUMS。
+在 Linux 使用 Python 3.11+、kmod、binutils、zstd 和 OpenSSL。只读取来自可信构建的完整解压归档，每个目录应含 Image、System.map、Module.symvers、.config、`vendor_dlkm/lib/modules`（441 个模块）、`vendor_boot/lib/modules`（86 个早期副本）、证书、DTBO 和 SHA256SUMS。也兼容旧的 `modules.tar.zst` / `early.tar.zst` 归档布局。
 
 ```sh
 python3 -B ci/test_marble_kmi.py
-python3 -B ci/marble_kmi.py /path/rootless /path/nova /path/diag --out cross.json
+python3 -B ci/marble_kmi.py /path/archive --out kmi.json
 ```
 
 target 是候选内核，source 是保留的驱动集合，编号从 0 开始，按参数顺序。frozen 是历史符号基线。每套归档分别用原 Image 的证书核对自身模块，源码归档真实性仍依赖可信获取渠道。86 个早期模块与 441 个模块中的对应文件逐个核对。跨套时不要求证书相同。STATIC_MATCH 仅表示静态条件成立。当前保守要求完整 vermagic 及 DTBO 相同，变化时转人工审查。BLOCKED 或输入验证失败返回非零。

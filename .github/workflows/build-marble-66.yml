@@ -31,7 +31,6 @@ jobs:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/marble66-165' || github.ref }}
           persist-credentials: false
 
       - name: Prepare disposable runner
@@ -143,7 +142,6 @@ jobs:
             ${{ runner.temp }}/marble/artifacts/certs/signing_key.x509
             ${{ runner.temp }}/marble/artifacts/verified-modules.tsv
             ${{ runner.temp }}/marble/artifacts/SHA256SUMS
-            ${{ runner.temp }}/marble/artifacts/vendor
             ${{ runner.temp }}/marble/artifacts/vendor_boot
             ${{ runner.temp }}/marble/artifacts/vendor_dlkm
 

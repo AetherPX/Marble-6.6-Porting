@@ -48,22 +48,12 @@ vendor_boot = {Path(r["path"]).name for r in layout.get("vendor_boot", [])
                if r["path"].endswith(".ko") and r.get("payload_sha256")}
 vendor_dlkm = {Path(r["path"]).name for r in layout.get("vendor_dlkm", [])
                if r["path"].endswith(".ko") and r.get("payload_sha256")}
-vendor = {Path(r["path"]).name for r in layout.get("vendor", [])
-          if r["path"].endswith(".ko") and r.get("payload_sha256")}
 required = {Path(r["path"]).name for entries in layout.values() for r in entries
             if r["path"].endswith(".ko") and r.get("payload_sha256")}
 if len(required) != 441 or len(vendor_boot) != 86:
     raise ValueError("Unexpected module manifest")
-categories = {}
-for name in required:
-    if name in vendor:
-        categories[name] = "vendor"
-    elif name in vendor_boot:
-        categories[name] = "vendor_boot"
-    elif name in vendor_dlkm:
-        categories[name] = "vendor_dlkm"
-    else:
-        raise ValueError(f"Unclassified module: {name}")
+if vendor_dlkm != required or not vendor_boot <= vendor_dlkm:
+    raise ValueError("Unexpected module partition mapping")
 names = set()
 modules = []
 rows = []
@@ -74,10 +64,10 @@ for group, folder in [("kernel", out), ("external", root / "modules")]:
             raise ValueError(mod)
         if mod.name in names:
             raise ValueError(f"Duplicated module name: {mod.name}")
-        if mod.name not in categories:
+        if mod.name not in required:
             raise ValueError(f"Unexpected module: {mod.name}")
         names.add(mod.name)
-        modules.append((mod, Path(categories[mod.name]) / "lib/modules" / mod.name))
+        modules.append((mod, Path("vendor_dlkm") / "lib/modules" / mod.name))
 if required != names:
     raise ValueError(sorted(required ^ names))
 
@@ -107,11 +97,13 @@ for mod, rel in modules:
 (dest / "verified-modules.tsv").write_text("\n".join(details) + "\n")
 (dest / "modules.sha256").write_text("\n".join(rows) + "\n")
 by_name = {mod.name: dest / rel for mod, rel in modules}
-for category in ("vendor", "vendor_boot", "vendor_dlkm"):
-    folder = dest / category / "lib/modules"
-    folder.mkdir(parents=True, exist_ok=True)
-    if not any(item.suffix == ".ko" for item in folder.iterdir()):
-        (folder / ".keep").write_text("")
+dlkm_dir = dest / "vendor_dlkm/lib/modules"
+early_dir = dest / "vendor_boot/lib/modules"
+early_dir.mkdir(parents=True, exist_ok=True)
+for name in sorted(vendor_boot):
+    os.link(dlkm_dir / name, early_dir / name)
+if len(list(dlkm_dir.iterdir())) != 441 or len(list(early_dir.iterdir())) != 86:
+    raise ValueError("Unexpected classified module counts")
 wifi = by_name["qca_cld3_qca6490.ko"]
 print("Signed Wi-Fi bytes:", wifi.stat().st_size)
 if not 10_000_000 < wifi.stat().st_size < 20_000_000:

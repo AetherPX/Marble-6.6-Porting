@@ -12,7 +12,8 @@ from marble_sign import image_cert, check_cms
 
 REPO = Path(__file__).resolve().parents[1]
 FROZEN = REPO / "config/kernels/marble66-kmi.tsv"
-EXPECTED = "6.6.165-4k-marble-r1 SMP preempt mod_unload modversions aarch64"
+EXPECTED = json.loads((REPO / "config/upstream-lock.json").read_text())["kernel_release"] + \
+           " SMP preempt mod_unload modversions aarch64"
 
 
 def require(ok, reason):
@@ -20,18 +21,34 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def unpack(source, prefix):
-    with sp.Popen(["zstd", "-dc", source / (prefix + ".tar.zst")], stdout=sp.PIPE) as proc:
-        with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
-            for member in archive:
-                if member.isdir():
-                    continue
-                p = Path(member.name)
-                require(member.isfile() and p.parts[0] == prefix and ".." not in p.parts
-                        and p.suffix == ".ko" and 0 < member.size <= 64 << 20, member.name)
-                yield p.name, archive.extractfile(member).read()
-        proc.stdout.read()
-        require(proc.wait() == 0, "zstd failed")
+def unpack(source, prefix, manifest):
+    archive = source / (prefix + ".tar.zst")
+    if archive.is_file():
+        with sp.Popen(["zstd", "-dc", archive], stdout=sp.PIPE) as proc:
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                for member in tar:
+                    if member.isdir():
+                        continue
+                    p = Path(member.name)
+                    require(member.isfile() and p.parts[0] == prefix and ".." not in p.parts
+                            and p.suffix == ".ko" and 0 < member.size <= 64 << 20, member.name)
+                    yield p.name, tar.extractfile(member).read()
+            proc.stdout.read()
+            require(proc.wait() == 0, "zstd failed")
+        return
+    category = {"modules": "vendor_dlkm", "early": "vendor_boot"}[prefix]
+    folder = source / category / "lib/modules"
+    require(folder.is_dir(), f"missing {category}")
+    found = 0
+    for path in sorted(folder.iterdir()):
+        require(path.is_file() and not path.is_symlink() and path.suffix == ".ko"
+                and 0 < path.stat().st_size <= 64 << 20, str(path))
+        rel = path.relative_to(source).as_posix()
+        data = path.read_bytes()
+        require(rel in manifest and hashlib.sha256(data).hexdigest() == manifest[rel], rel)
+        found += 1
+        yield path.name, data
+    require(found > 0, f"empty {category}")
 
 
 def table(path):
@@ -63,10 +80,18 @@ def symbols(module, option):
 
 def inspect(source, tmp):
     manifest = dict(reversed(line.split()) for line in (source/"SHA256SUMS").read_text().splitlines())
-    for name in (".config", "Image", "System.map", "Module.symvers", "modules.tar.zst",
-                 "early.tar.zst", "dtbo.img", "certs/signing_key.x509"):
+    for name in (".config", "Image", "System.map", "Module.symvers",
+                 "dtbo.img", "certs/signing_key.x509"):
         with (source/name).open("rb") as fp:
             require(hashlib.file_digest(fp, "sha256").hexdigest() == manifest[name], name)
+    archives = ("modules.tar.zst", "early.tar.zst")
+    if any((source / name).is_file() for name in archives):
+        for name in archives:
+            with (source/name).open("rb") as fp:
+                require(hashlib.file_digest(fp, "sha256").hexdigest() == manifest[name], name)
+    else:
+        for category in ("vendor_dlkm", "vendor_boot"):
+            require((source / category / "lib/modules").is_dir(), category)
     config = (source/".config").read_text().splitlines()
     for key in ("MODVERSIONS", "MODULE_SIG", "MODULE_SIG_PROTECT"):
         require(f"CONFIG_{key}=y" in config, key)
@@ -86,7 +111,7 @@ def inspect(source, tmp):
     kernel = table(source/"Module.symvers")
     exports, imports, hashes = {}, {}, {}
     magic = set()
-    for name, data in unpack(source, "modules"):
+    for name, data in unpack(source, "modules", manifest):
         require(name in expected and name not in hashes, name)
         check_cms(data, pem, tmp)
         hashes[name] = hashlib.sha256(data).digest()
@@ -101,7 +126,7 @@ def inspect(source, tmp):
     require(hashes.keys() == expected and len(magic) == 1, "module set or vermagic")
     vm = magic.pop()
     require(vm.startswith("6.6.") and ("Linux version "+vm.split()[0]+" ").encode() in image, vm)
-    for name, data in unpack(source, "early"):
+    for name, data in unpack(source, "early", manifest):
         early.remove(name)
         require(hashlib.sha256(data).digest() == hashes[name], name)
     require(not early, early)

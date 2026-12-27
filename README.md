@@ -1,19 +1,20 @@
 # Marble 6.6 Porting
 
-Redmi Note 12 Turbo / POCO F5（`marble`，SM7475）的 Linux **6.6.165-4k-marble-r1** 内核适配仓库。
+Redmi Note 12 Turbo / POCO F5（`marble`，SM7475）的 Linux **6.6.165** 内核适配仓库。
 
-[双版本构建](https://github.com/AMD178B/Marble-6.6-Porting/actions/workflows/build-marble-66.yml) · [构建与产物核对](docs/BUILD.zh.md) · [修复记录](docs/FIX-HISTORY.zh.md) · [许可与鸣谢](NOTICE.md)
+[Rootless 构建](https://github.com/AetherPX/Marble-6.6-Porting/actions/workflows/build-marble-66.yml) · [构建与产物核对](docs/BUILD.zh.md) · [修复记录](docs/FIX-HISTORY.zh.md) · [许可与鸣谢](NOTICE.md)
 
-`main` 汇总经过双版本构建检查的源码。USB 短时重枚举和长时间混合负载下的内存变化仍在观察，MiWiLL 双 Wi-Fi 冗余待实测。
+`main` 汇总经过 Rootless 构建检查的源码。USB 短时重枚举和长时间混合负载下的内存变化仍在观察，MiWiLL 双 Wi-Fi 冗余待实测。
 
-## 选择版本
+## 构建版本
 
 | 版本 | 用途 | 构建产物名前缀 |
 | --- | --- | --- |
-| Rootless | 不集成 KernelSU，供 ROM 集成 | `marble66-165-rootless-` |
-| Nova | 集成 SukiSU Nova，独立构建 | `marble66-165-nova-` |
+| Rootless | 不集成 KernelSU，供 ROM 集成 | `marble66-165-` |
 
-两版使用同一套设备补丁，各自生成模块签名密钥。**请从同一次运行的同一个产物中取出 `Image`、`early.tar.zst` 和 `modules.tar.zst`。** 版本号相同不保证兼容。另提供[跨构建 KMI 静态检查](docs/KMI.zh.md)，按符号和接口判定，不绑定固定签名。Actions 提供 ROM 集成所需的文件，下载的 ZIP 不能直接卡刷。
+构建使用同一套设备补丁和本次运行生成的模块签名密钥。**请从同一次运行的同一个产物中取出 `Image`、`dtbo.img`、`vendor_dlkm` 和 `vendor_boot`。** 版本号相同不保证兼容。另提供[跨构建 KMI 静态检查](docs/KMI.zh.md)，按符号和接口判定，不绑定固定签名。Actions 提供 ROM 集成所需的文件，下载的产物不能直接卡刷。
+
+产物按分区归类：`vendor_dlkm/lib/modules` 包含全部 441 个模块，`vendor_boot/lib/modules` 包含其中 86 个早期模块的同内容副本，不生成空 `vendor` 目录。
 
 ## 当前适配
 
@@ -24,8 +25,8 @@ Redmi Note 12 Turbo / POCO F5（`marble`，SM7475）的 Linux **6.6.165-4k-marbl
 
 ## 从哪里开始
 
-- **生成内核**　进入 Actions，选择 **Marble 6.6 165 ThinLTO**，在 `main` 上手动运行。一次生成两版。
-- **查看源码**　[源码锁定](config/upstream-lock.json)和 [Nova 锁定](config/nova-lock.json)记录上游版本。[源码准备脚本](ci/marble-sources.sh)按顺序应用 [补丁](patches/)，并放入 [驱动](drivers/)、[公共头文件](include/)和[网络实现](net/)。
+- **生成内核**　进入 Actions，选择 **Marble 6.6 165 ThinLTO**，在 `main` 上手动运行。
+- **查看源码**　[源码锁定](config/upstream-lock.json)记录上游版本。[源码准备脚本](ci/marble-sources.sh)按顺序应用 [补丁](patches/)，并放入 [驱动](drivers/)、[公共头文件](include/)和[网络实现](net/)。
 - **集成 ROM**　先看[模块布局](config/module-layout-reference.json)、[用户态兼容层](docs/USERSPACE-COMPAT.zh.md)和[需自行提供的厂商文件](docs/VENDOR-INPUTS.zh.md)。Recovery 与 ROM 由各自项目维护。
 
 ## 历史资料
