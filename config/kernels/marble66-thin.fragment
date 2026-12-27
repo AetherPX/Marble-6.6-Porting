@@ -24,5 +24,6 @@ CONFIG_LTO_CLANG_THIN=y
 CONFIG_SCHED_WALT=m
 CONFIG_MI_DCVS_ARBI=y
 CONFIG_MARBLE_MILLET=y
+CONFIG_IP6_NF_NAT=y
 # Requested only. The pinned tree lacks this Kconfig symbol and Haven APIs.
 CONFIG_QCOM_HYP_CORE_CTL=y
