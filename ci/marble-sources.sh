@@ -52,6 +52,7 @@ git -C src apply "$repo/patches/kernel/icc-debugfs.patch"
 git -C src apply "$repo/patches/kernel/marble-minet.patch"
 cp "$repo/net/"{marble_flow.h,marble_minet.c,marble_miwill.c} src/net/
 cp "$repo/config/kernels/abi_symbollist.raw" src/
+python3 -B "$repo/ci/rootless_release.py"
 mkdir out
 bash src/scripts/kconfig/merge_config.sh -m -O out \
     "$repo/config/kernels/rootless.config" "$repo/config/kernels/marble66-thin.fragment"

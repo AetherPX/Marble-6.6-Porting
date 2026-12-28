@@ -1,4 +1,5 @@
 {
+  "rootless_tree": "1e755f42312e8825ade68ee05c000cfefc769498",
   "kernel_release": "6.6.165-android15-8-g828187e31c11-4k",
   "sources": {
     "kernel": {

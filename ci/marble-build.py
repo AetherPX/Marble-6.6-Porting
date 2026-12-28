@@ -56,6 +56,15 @@ def build(stage):
     base = ["make", "-C", str(root / "src"), f"O={out}", "ARCH=arm64", "LLVM=1",
             "LLVM_IAS=1", "LOCALVERSION=", "CC=ccache clang", "LD=ld.lld",
             "-j" + str(min(6, len(os.sched_getaffinity(0))))]
+    nova = os.environ.get("VARIANT") == "nova"
+    if nova:
+        lock = json.loads((config / "nova-lock.json").read_text())["nova"]
+        base.extend([f"RELEASE_COMMITS={lock['release_commits']}",
+                     f"KSU_RELEASE_VER={lock['release_version']}",
+                     f"KSU_BUILD_REF={lock['branch']}"])
+    else:
+        from rootless_release import configure
+        base[base.index("LOCALVERSION=")] = configure(root)
     if stage == "--external":
         if not (out / ".marble-signer").is_file():
             raise ValueError("Missing Image certificate precheck")
