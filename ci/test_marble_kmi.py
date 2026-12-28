@@ -29,9 +29,13 @@ class Contract(unittest.TestCase):
     def test_release_only(self):
         from marble_kmi import EXPECTED
         target = dict(self.target, vermagic=EXPECTED)
-        vm = EXPECTED.replace("-4k-marble-r1", "-android15-8-g123456789abc")
+        flags = EXPECTED.partition(" ")[2]
+        vm = "6.6.165-android15-8-g123456789abc-4k " + flags
         self.assertEqual(compare(target, dict(self.source, vermagic=vm))["kmi"], "STATIC_MATCH")
-        for bad in (vm + " extra", vm.replace("modversions", ""), vm.replace("-8-", "-9-")):
+        untagged = vm.replace("abc-4k ", "abc ")
+        self.assertEqual(compare(target, dict(self.source, vermagic=untagged))["kmi"], "STATIC_MATCH")
+        for bad in (vm + " extra", vm.replace("modversions", ""), vm.replace("-8-", "-9-"),
+                    vm.replace("-4k", "-16k"), vm.replace("-4k", "-4k-4k")):
             self.assertEqual(compare(target, dict(self.source, vermagic=bad))["kmi"], "BLOCKED")
 
     def test_platform_mismatch(self):
