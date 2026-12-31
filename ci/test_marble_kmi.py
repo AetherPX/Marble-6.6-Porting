@@ -30,13 +30,16 @@ class Contract(unittest.TestCase):
         from marble_kmi import EXPECTED
         target = dict(self.target, vermagic=EXPECTED)
         flags = EXPECTED.partition(" ")[2]
-        vm = "6.6.165-android15-8-g123456789abc-4k " + flags
-        self.assertEqual(compare(target, dict(self.source, vermagic=vm))["kmi"], "STATIC_MATCH")
-        untagged = vm.replace("abc-4k ", "abc ")
-        self.assertEqual(compare(target, dict(self.source, vermagic=untagged))["kmi"], "STATIC_MATCH")
+        for version in ("6.6.165", "6.6.167"):
+            for suffix in ("-4k-marble-r1", "-android15-8-g123456789abc", "-android15-8-g123456789abc-4k"):
+                vm = version + suffix + " " + flags
+                with self.subTest(vermagic=vm):
+                    self.assertEqual(compare(target, dict(self.source, vermagic=vm))["kmi"], "STATIC_MATCH")
+        vm = "6.6.167-android15-8-g123456789abc-4k " + flags
         for bad in (vm + " extra", vm.replace("modversions", ""), vm.replace("-8-", "-9-"),
-                    vm.replace("-4k", "-16k"), vm.replace("-4k", "-4k-4k")):
-            self.assertEqual(compare(target, dict(self.source, vermagic=bad))["kmi"], "BLOCKED")
+                    vm.replace("-4k", "-16k"), vm.replace("-4k", "-4k-4k"), vm.replace("167", "166")):
+            with self.subTest(vermagic=bad):
+                self.assertEqual(compare(target, dict(self.source, vermagic=bad))["kmi"], "BLOCKED")
 
     def test_platform_mismatch(self):
         for key in ("dtbo", "vermagic"):

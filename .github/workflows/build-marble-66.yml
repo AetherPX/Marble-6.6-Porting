@@ -1,9 +1,7 @@
-name: Marble 6.6 165 ThinLTO
+name: Marble 6.6 167 TEST ThinLTO
 
 on:
   workflow_dispatch:
-  push:
-    branches: [marble66-165, marble66-millet-minet]
 
 permissions:
   contents: read
@@ -83,10 +81,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: marble66-165-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-${{ github.sha }}
+          key: marble66-167-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-${{ github.sha }}
           restore-keys: |
-            marble66-165-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-
-            marble66-165-${{ runner.os }}-
+            marble66-167-${{ runner.os }}-${{ hashFiles('config/upstream-lock.json', 'config/kernels/rootless.config', 'config/kernels/marble66-thin.fragment') }}-
+            marble66-167-${{ runner.os }}-
 
       - name: Restore pinned sources and AOSP Clang
         run: bash ci/marble-sources.sh
@@ -127,7 +125,7 @@ jobs:
       - name: Upload Image, classified modules and build metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: marble66-165-${{ github.sha }}
+          name: marble66-167-${{ github.sha }}
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
