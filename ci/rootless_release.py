@@ -36,11 +36,7 @@ def release(src):
     common = (src / "build.config.common").read_text()
     branch = re.search(r"^BRANCH=(android\d+)-6\.6$", common, re.M)[1]
     generation = re.search(r"^KMI_GENERATION=(\d+)$", common, re.M)[1]
-    head = git(src, "rev-parse", "HEAD")
-    parents = git(src, "rev-list", "--parents", "-n", "1", head).split()[1:]
-    # Keep the pinned ACK revision in the release name, not the local snapshot commit.
-    revision = parents[0] if len(parents) == 1 else head
-    return f"-{branch}-{generation}-g{revision[:12]}"
+    return f"-{branch}-{generation}-g{git(src, 'rev-parse', 'HEAD')[:12]}"
 
 
 def configured_release(root):
