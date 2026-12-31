@@ -21,7 +21,7 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def unpack(source, prefix, manifest):
+def unpack(source, prefix, manifest=None):
     archive = source / (prefix + ".tar.zst")
     if archive.is_file():
         with sp.Popen(["zstd", "-dc", archive], stdout=sp.PIPE) as proc:
@@ -36,6 +36,9 @@ def unpack(source, prefix, manifest):
             proc.stdout.read()
             require(proc.wait() == 0, "zstd failed")
         return
+    if manifest is None:
+        manifest = dict(reversed(line.split())
+                        for line in (source / "SHA256SUMS").read_text().splitlines())
     category = {"modules": "vendor_dlkm", "early": "vendor_boot"}[prefix]
     folder = source / category / "lib/modules"
     require(folder.is_dir(), f"missing {category}")
