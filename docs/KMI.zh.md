@@ -9,7 +9,7 @@
 - config/kernels/marble66-kmi.tsv 记录 3,427 个被模块引用的 vmlinux 导出项，含 CRC、导出类别和命名空间。
 - config/kernels/marble66-module-exports.txt 记录 3,129 个由旧模块提供的符号，防止新内核与旧模块重复导出。
 - 新增内核导入记录在 additional_kernel_imports。扩展冻结表需要独立审查，不允许按本次编译输出自动刷新。
-- CI 在原有 CMS 验签后对每个变体单独运行本检查。冻结表覆盖内核接口与冲突，不能代替提供两套实际归档的双向验证。
+- CI 在 Rootless 模块通过 CMS 验签后运行本检查。冻结表覆盖内核接口与冲突，不能代替提供两套实际归档的双向验证。
 
 在 Linux 使用 Python 3.11+、kmod、binutils、zstd 和 OpenSSL。只读取来自可信构建的完整解压归档，每个目录应含 Image、System.map、Module.symvers、.config、`vendor_dlkm/lib/modules`（441 个模块）、`vendor_boot/lib/modules`（86 个早期副本）、证书、DTBO 和 SHA256SUMS。也兼容旧的 `modules.tar.zst` / `early.tar.zst` 归档布局。
 
@@ -18,7 +18,15 @@ python3 -B ci/test_marble_kmi.py
 python3 -B ci/marble_kmi.py /path/archive --out kmi.json
 ```
 
-target 是候选内核，source 是保留的驱动集合，编号从 0 开始，按参数顺序。frozen 是历史符号基线。每套归档分别用原 Image 的证书核对自身模块，源码归档真实性仍依赖可信获取渠道。86 个早期模块与 441 个模块中的对应文件逐个核对。跨套时不要求证书相同。STATIC_MATCH 仅表示静态条件成立。当前保守要求完整 vermagic 及 DTBO 相同，变化时转人工审查。BLOCKED 或输入验证失败返回非零。
+target 是候选内核，source 是保留的驱动集合，编号从 0 开始，按参数顺序。frozen 是历史符号基线。每套归档分别用原 Image 的证书核对自身模块，源码归档真实性仍依赖可信获取渠道。86 个早期模块与 441 个模块中的对应文件逐个核对。跨套时不要求证书相同。STATIC_MATCH 仅表示静态条件成立。BLOCKED 或输入验证失败返回非零。
+
+同一套模块必须具有相同的完整 vermagic，且发布号须匹配 Image。跨套比较时，[检查脚本](../ci/marble_kmi.py) 对已识别的 6.6.165 和 6.6.167 发布号允许版本部分不同，仍要求 `SMP preempt mod_unload modversions aarch64` 标志一致。其他格式按完整 vermagic 比较。DTBO 必须相同。
+
+另可用 `pahole` 和 [check-mm-layout.py](../ci/check-mm-layout.py) 核对两次编译的 `mm_struct` 布局、TLB 计数器偏移和内核导出符号。两个目录都需要保留含 BTF 的 `vmlinux` 和 `Module.symvers`；Actions 产物未携带 `vmlinux`。
+
+```sh
+python3 -B ci/check-mm-layout.py /path/out-6.6.165 /path/out-6.6.167
+```
 
 ## 首轮结果
 

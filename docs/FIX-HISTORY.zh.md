@@ -1,5 +1,14 @@
 # 修复过程
 
+## 6.6.167
+
+| 范围 | 修改与核对位置 |
+| --- | --- |
+| 内核 | 依次合入 [Android 6.6.166](../patches/kernel/stable-6.6.166.patch) 与 [stable 6.6.167](../patches/kernel/stable-6.6.167.patch)，逐步核对[源码树](../config/upstream-lock.json)。 |
+| 内存 | [TLB 计数器补丁](../patches/kernel/marble-6.6.167-mm-kabi.patch)保留 `tlb_flush_batched` 的偏移，将 `tlb_flush_batch_flushed` 放入 Android KABI 预留槽。[布局检查](../ci/check-mm-layout.py)可对照 6.6.165 复核。 |
+| 带宽 | [MEMLAT](../patches/thinlto/mihw-memlat.patch) 通过弱符号引用小米 DDR 仲裁接口。接口缺失时保留高通原生频率请求。 |
+| USB | [Recovery 索引工具](../ci/makezip.py)补齐 CDC ACM 别名，增加[顺序和重复项测试](../ci/test_acm_aliases.py)。Rootless 工作流仍按分区输出模块，由 ROM 侧生成配套索引。 |
+
 ## 6.6.165
 
 | 范围 | 修改与核对位置 |

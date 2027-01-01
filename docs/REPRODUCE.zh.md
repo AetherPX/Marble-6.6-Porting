@@ -1,6 +1,6 @@
 # 离线复现 r31‑E 的修复
 
-> **历史记录**　构建当前版本请看 [Marble 6.6.165 构建指南](BUILD.zh.md)。复查 r31‑E 时，请使用 [6.6.144 完整快照](https://github.com/AMD178B/Marble-6.6-Porting/tree/a2ba55566123c334ef423b2eafcc8ab38b9bbe7c) 中配套的文档、补丁和配置。下文保留了不同阶段的手工步骤，直接复制基础配置会漏掉当前版本的配置片段。
+> **历史记录**　构建当前版本请看 [Marble Rootless 构建指南](BUILD.zh.md)。复查 r31‑E 时，请使用 [6.6.144 完整快照](https://github.com/AMD178B/Marble-6.6-Porting/tree/a2ba55566123c334ef423b2eafcc8ab38b9bbe7c) 中配套的文档、补丁和配置。下文保留了不同阶段的手工步骤，直接复制基础配置会漏掉当前版本的配置片段。
 
 ## 1. 固定源码和编译环境
 

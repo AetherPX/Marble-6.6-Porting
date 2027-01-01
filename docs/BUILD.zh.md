@@ -1,14 +1,14 @@
-# 构建 Marble 6.6.165
+# 构建 Marble 6.6.167 Rootless
 
 本仓库保存设备改动、构建配置和上游版本。完整内核与外置驱动由 [marble-sources.sh](../ci/marble-sources.sh) 拉取。
 
 ## 在 GitHub Actions 构建
 
-1. 打开 [Marble 6.6 165 ThinLTO](https://github.com/AetherPX/Marble-6.6-Porting/actions/workflows/build-marble-66.yml)，选择 **Run workflow**，分支选 `main`。
+1. 打开 [Marble 6.6 167 TEST ThinLTO](https://github.com/AetherPX/Marble-6.6-Porting/actions/workflows/build-marble-66.yml)，选择 **Run workflow**，分支选 `main`。
 2. 查看 `kernel` 任务。每次运行使用独立构建目录和签名密钥。
-3. 在本次运行的 **Artifacts** 中选择 `marble66-165-<提交 SHA>`；KMI 报告为 `kmi-<提交 SHA>`。工作流设置的保留期为 14 天。
+3. 在本次运行的 **Artifacts** 中选择 `marble66-167-<提交 SHA>`；KMI 报告为 `kmi-<提交 SHA>`。工作流设置的保留期为 14 天。
 
-[工作流](../.github/workflows/build-marble-66.yml)也会在推送 `marble66-165` 或 `marble66-millet-minet` 时运行。更新 `main` 不会重复触发全量编译。工作流中的磁盘清理只用于一次性托管环境，请勿在个人电脑上运行。
+[工作流](../.github/workflows/build-marble-66.yml)仅支持手动触发。工作流中的磁盘清理只用于一次性托管环境，请勿在个人电脑上运行。
 
 ## 本地核对构建顺序
 
@@ -24,10 +24,12 @@ python3 ci/marble-build.py --plan
 | 环节 | 输入与检查 |
 | --- | --- |
 | 设备树 | [dtbo.py](../ci/dtbo.py) 下载固定版本的签名 DTBO，核对摘要和 AVB，使用 DTC 1.7.2 往返检查 9 个覆盖层，保留原镜像字节。 |
-| 源码 | [upstream-lock.json](../config/upstream-lock.json) 固定内核、外置驱动与 Clang r510928。合入 stable 增量后核对 Git 树，再应用设备补丁。 |
-| 配置 | 从 [config/kernels](../config/kernels/) 读取 Rootless 基础配置，合入 `marble66-thin.fragment`。以 `olddefconfig` 后归档的 `.config` 为准。 |
+| 源码 | [upstream-lock.json](../config/upstream-lock.json) 固定内核、外置驱动与 Clang r510928。依次合入 6.6.165、6.6.166 和 6.6.167，每步核对 Git 树，再应用 KABI 和设备补丁。 |
+| 配置 | 从 [config/kernels](../config/kernels/) 读取 Rootless 基础配置，合入 `marble66-thin.fragment`。`olddefconfig` 后检查 `CONFIG_IP6_NF_NAT=y` 和 `# CONFIG_KSU is not set`。 |
 | 编译 | [marble-build.py](../ci/marble-build.py) 先编译 Image 与树内模块，核对 Image 内嵌证书后再按 [依赖顺序](../config/platform-build-plan.json) 编译外置驱动。 |
 | 签名 | [marble_sign.py](../ci/marble_sign.py) 先移除模块调试段，再使用本次构建的密钥签名。[marble-verify.py](../ci/marble-verify.py) 核对 CMS、模块名称、vermagic、显示与 WALT 符号。 |
+
+产物名中的 SHA 来自本仓库。内核发布号由 [rootless_release.py](../ci/rootless_release.py) 根据合入补丁后的内核源码快照和 4 KiB 页配置生成，格式为 `6.6.167-android15-8-g<快照提交前 12 位>-4k`。
 
 ## 检查下载的产物
 
