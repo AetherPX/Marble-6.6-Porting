@@ -96,6 +96,10 @@ def main():
     for name in ("template", "rootless", "nova"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    config = Path(__file__).resolve().parents[1] / "config"
+    require(json.loads((config / "nova-lock.json").read_text())["kernel_release"] ==
+            json.loads((config / "upstream-lock.json").read_text())["kernel_release"] == NOVA,
+            "Nova release does not match the platform lock")
     with args.template.open("rb") as stream:
         require(hashlib.file_digest(stream, "sha256").hexdigest() == TEMPLATE, "Wrong template")
         with zipfile.ZipFile(stream) as template:
